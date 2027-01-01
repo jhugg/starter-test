@@ -1,0 +1,239 @@
+/*
+  The look of the whole site lives in this one file. Every page uses it.
+
+  The colours and fonts are named once, just below, and used everywhere else
+  by name. To change the site's colours, change them here.
+*/
+
+:root {
+  /* Colours */
+  --page: #fbf8f3;        /* the background of every page */
+  --card: #ffffff;        /* boxes that sit on the background */
+  --ink: #23262b;         /* ordinary text */
+  --soft-ink: #5b6068;    /* quieter text */
+  --line: #e6dfd3;        /* thin borders */
+  --brand: #1f6f5c;       /* buttons, links and the site's name */
+  --brand-dark: #17574a;  /* the same, when pointed at */
+  --tint: #e8f2ee;        /* a pale wash of the brand colour */
+
+  /* Fonts. These are already on every phone and computer, so nothing has to be downloaded. */
+  --text-font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --heading-font: Georgia, "Iowan Old Style", "Times New Roman", serif;
+
+  /* How wide the page's contents may grow on a big screen */
+  --wide: 68rem;
+  --reading: 44rem;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font-family: var(--text-font);
+  font-size: 1.0625rem;
+  line-height: 1.65;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+main { flex: 1; }
+
+img { max-width: 100%; height: auto; display: block; }
+
+a { color: var(--brand); text-underline-offset: 0.15em; }
+a:hover { color: var(--brand-dark); }
+
+:focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; border-radius: 4px; }
+
+h1, h2, h3 {
+  font-family: var(--heading-font);
+  font-weight: 600;
+  line-height: 1.2;
+  margin: 0 0 0.5em;
+  text-wrap: balance;
+}
+h1 { font-size: clamp(2.1rem, 5vw, 3.2rem); letter-spacing: -0.01em; }
+h2 { font-size: clamp(1.45rem, 3vw, 1.9rem); margin-top: 1.6em; }
+h3 { font-size: 1.2rem; }
+
+p { margin: 0 0 1em; }
+
+.lead { font-size: 1.2rem; color: var(--soft-ink); }
+
+/* Keeps the contents from touching the edges, and from growing too wide. */
+.wrap {
+  width: 100%;
+  max-width: var(--wide);
+  margin-inline: auto;
+  padding-inline: 1.25rem;
+}
+.wrap.narrow { max-width: var(--reading); }
+
+main > section { padding-block: 2.5rem; }
+main > section:first-child { padding-top: 3.5rem; }
+main > section > h2:first-child,
+.note > h2:first-child,
+.card > h2:first-child { margin-top: 0; }
+
+/* A link for people using a keyboard or a screen reader; it shows only when reached. */
+.skip {
+  position: absolute;
+  left: -999rem;
+  background: var(--card);
+  padding: 0.6rem 1rem;
+  z-index: 10;
+}
+.skip:focus { left: 1rem; top: 1rem; }
+
+/* ------------------------------------------------------------ top of the page */
+
+.site-header {
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+}
+.site-header .wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1.5rem;
+  padding-block: 1rem;
+}
+.site-name {
+  font-family: var(--heading-font);
+  font-size: 1.35rem;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: none;
+}
+.site-header nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.site-header nav a {
+  padding: 0.35rem 0.8rem;
+  border-radius: 999px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.site-header nav a:hover { background: var(--tint); }
+/* The page you are on */
+.site-header nav a[aria-current="page"] { background: var(--tint); color: var(--brand-dark); font-weight: 600; }
+
+/* ------------------------------------------------------------------ home page */
+
+.hero { background: var(--tint); }
+.hero-grid {
+  display: grid;
+  gap: 2rem;
+  align-items: center;
+}
+.hero img { border-radius: 1rem; width: 100%; }
+@media (min-width: 52rem) {
+  .hero-grid { grid-template-columns: 1.1fr 1fr; gap: 3rem; }
+}
+
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.5rem; }
+
+.button {
+  display: inline-block;
+  padding: 0.7rem 1.3rem;
+  border-radius: 0.6rem;
+  border: 2px solid var(--brand);
+  background: var(--brand);
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+}
+.button:hover { background: var(--brand-dark); border-color: var(--brand-dark); color: #fff; }
+.button.quiet { background: transparent; color: var(--brand-dark); }
+.button.quiet:hover { background: var(--card); color: var(--brand-dark); }
+
+/* ---------------------------------------------------------------------- boxes */
+
+.cards {
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  margin-top: 1.25rem;
+}
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: 1.5rem;
+}
+.card > :last-child { margin-bottom: 0; }
+.card h2 { font-size: 1.25rem; }
+
+.note {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-left: 6px solid var(--brand);
+  border-radius: 0.75rem;
+  padding: 1.5rem 1.75rem;
+}
+.note > :last-child { margin-bottom: 0; }
+
+/* ----------------------------------------------------------------- about page */
+
+.people {
+  list-style: none;
+  padding: 0;
+  margin: 1.25rem 0 0;
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+}
+.people li {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: 1.25rem 1.5rem;
+}
+.people strong { display: block; font-family: var(--heading-font); font-size: 1.15rem; }
+.people span { color: var(--soft-ink); }
+
+/* --------------------------------------------------------------- contact page */
+
+.hours {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  overflow: hidden;
+}
+.hours th, .hours td {
+  text-align: left;
+  padding: 0.8rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+}
+.hours tr:last-child th, .hours tr:last-child td { border-bottom: 0; }
+.hours td { color: var(--soft-ink); }
+
+/* --------------------------------------------------------- bottom of the page */
+
+.site-footer {
+  margin-top: 2rem;
+  border-top: 1px solid var(--line);
+  background: var(--card);
+  color: var(--soft-ink);
+  font-size: 0.95rem;
+}
+.site-footer .wrap {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1.5rem;
+  padding-block: 1.5rem;
+}
+.site-footer p { margin: 0; }

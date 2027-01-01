@@ -1,0 +1,229 @@
+name: Publish
+
+# Turns a change into a website. The branch decides which one:
+#
+#   main        ->  the live site, at this repository's GitHub Pages address
+#   draft/NAME  ->  a preview of that draft, in a folder of the same address
+#
+# Deleting a draft's branch (which publishing or discarding a draft does)
+# removes its preview.
+#
+# Every run tells GitHub where it put the site (a "deployment"). Site Builder
+# reads that to show each draft's preview, and to know when a change you asked
+# for can be seen.
+#
+# There is nothing to build: the files in the "site" folder are the website.
+# They are copied to a branch called gh-pages, which GitHub Pages serves.
+# The copying is done by .github/scripts/publish.sh.
+#
+# One thing has to be done by hand, once: turning GitHub Pages on.
+# See "Turn on GitHub Pages" in the README.
+
+on:
+  push:
+    branches: [main, 'draft/**']
+  delete:
+  workflow_dispatch:
+
+permissions:
+  contents: write      # to push to the gh-pages branch
+  deployments: write   # to say where each version went
+  pages: read          # to ask what the site's address is
+
+env:
+  # The folder that holds the website.
+  SOURCE: site
+  PAGES_BRANCH: gh-pages
+  # Previews live in this folder of the published site.
+  DRAFTS_FOLDER: _drafts
+
+# One at a time per branch, so a preview is never removed while it is still
+# being put up. Different branches can publish at the same moment: each
+# touches its own folder.
+concurrency:
+  group: publish-${{ github.event_name == 'delete' && github.event.ref || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # A run can be started by hand from any branch. Only these have a home.
+    if: github.event_name != 'delete' && (github.ref_name == github.event.repository.default_branch || startsWith(github.ref, 'refs/heads/draft/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: ${{ github.ref_name }}
+      LIVE_BRANCH: ${{ github.event.repository.default_branch }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+    steps:
+      - name: Work out where this goes
+        run: |
+          # Is GitHub Pages on, and serving the branch this workflow fills?
+          state=off
+          site_url=
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .has_pages)" = true ]; then
+            # On. If its settings can't be read, carry on and see whether the
+            # site turns up; only settings that say otherwise stop that.
+            state=ok
+            if pages=$(gh api "repos/$GITHUB_REPOSITORY/pages" 2> /dev/null); then
+              site_url=$(jq -r '.html_url // empty' <<< "$pages")
+              if [ "$(jq -r '.build_type // empty' <<< "$pages")" != legacy ] ||
+                 [ "$(jq -r '.source.branch // empty' <<< "$pages")" != "$PAGES_BRANCH" ] ||
+                 [ "$(jq -r '.source.path // empty' <<< "$pages")" != / ]; then
+                state=elsewhere
+              fi
+            fi
+          fi
+
+          # The address GitHub gives a site that has no domain of its own.
+          if [ -z "$site_url" ]; then
+            owner=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+            repo="${GITHUB_REPOSITORY#*/}"
+            if [ "$(printf '%s' "$repo" | tr '[:upper:]' '[:lower:]')" = "$owner.github.io" ]; then
+              site_url="https://$owner.github.io/"
+            else
+              site_url="https://$owner.github.io/$repo/"
+            fi
+          fi
+          site_url="${site_url%/}/"
+          # What follows the host: "/" or "/my-site/".
+          site_path="/${site_url#*://*/}"
+
+          if [ "$BRANCH" = "$LIVE_BRANCH" ]; then
+            {
+              echo "MODE=live"
+              echo "PUBLIC_URL=$site_url"
+              echo "ENVIRONMENT=live"
+            } >> "$GITHUB_ENV"
+          else
+            # draft/Holiday hours -> holiday-hours. Only letters, digits and
+            # dashes ever become a folder.
+            name="${BRANCH#draft/}"
+            slug=$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')
+            [[ "$slug" =~ ^[a-z0-9][a-z0-9-]{0,80}$ ]] || { echo "::error::can't make a folder name from \"$name\""; exit 1; }
+            {
+              echo "MODE=draft"
+              echo "DRAFT_HOME=$DRAFTS_FOLDER/$slug"
+              echo "PUBLIC_URL=$site_url$DRAFTS_FOLDER/$slug/${GITHUB_SHA:0:8}/"
+              echo "ENVIRONMENT=preview"
+            } >> "$GITHUB_ENV"
+          fi
+          {
+            echo "PAGES_STATE=$state"
+            echo "SITE_PATH=$site_path"
+          } >> "$GITHUB_ENV"
+
+      # Site Builder shows "the preview is being built" from this point on.
+      - name: Tell GitHub a publish has started
+        run: |
+          live=$([ "$MODE" = live ] && echo true || echo false)
+          id=$(jq -n --arg ref "$BRANCH" --arg environment "$ENVIRONMENT" --argjson live "$live" \
+                 '{ref: $ref, environment: $environment, auto_merge: false, required_contexts: [],
+                   production_environment: $live, transient_environment: ($live | not)}' \
+               | gh api "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id)
+          echo "DEPLOYMENT_ID=$id" >> "$GITHUB_ENV"
+          gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" \
+            -f state=in_progress -f log_url="$RUN_URL" > /dev/null
+
+      - uses: actions/checkout@v7
+
+      - name: Copy the site to the published branch
+        env:
+          PAGES_REMOTE: ${{ github.server_url }}/${{ github.repository }}.git
+          VERSION: ${{ github.sha }}
+        run: bash .github/scripts/publish.sh "$MODE"
+
+      # GitHub Pages takes up to a minute to start serving what was just
+      # pushed. Nobody is told "it's ready" until it really is.
+      - name: Wait until the address shows this version
+        if: env.PAGES_STATE == 'ok'
+        run: |
+          for try in $(seq 1 72); do
+            got=$(curl -fsSL --max-time 10 "${PUBLIC_URL}published-version.txt?try=$try-$RANDOM" 2> /dev/null | tr -d '[:space:]' || true)
+            if [ "$got" = "$GITHUB_SHA" ]; then
+              echo "It's there, after about $((try * 5)) seconds."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::GitHub Pages didn't show this version within six minutes. Look for a failed \"pages build and deployment\" run in the Actions tab."
+          exit 1
+
+      - name: Tell GitHub where it went
+        if: env.PAGES_STATE == 'ok'
+        run: |
+          # auto_inactive=false: one draft's new preview must not mark the
+          # other drafts' previews as gone.
+          gh api "repos/$GITHUB_REPOSITORY/deployments/$DEPLOYMENT_ID/statuses" \
+            -f state=success -f environment_url="$PUBLIC_URL" -f log_url="$RUN_URL" \
+            -F auto_inactive=false > /dev/null
+          echo "Published to $PUBLIC_URL" >> "$GITHUB_STEP_SUMMARY"
+
+      # The files are in place, but nothing is serving them. This is how every
+      # new copy of the starter begins, so it is a note and not a failure.
+      - name: Say what still has to be done
+        if: env.PAGES_STATE != 'ok'
+        run: |
+          settings="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/settings/pages"
+          if [ "$PAGES_STATE" = off ]; then
+            what="GitHub Pages isn't turned on for this repository yet."
+          else
+            what="GitHub Pages is on, but isn't serving the $PAGES_BRANCH branch."
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/deployments/$DEPLOYMENT_ID/statuses" \
+            -f state=failure -f description="$what" -f log_url="$RUN_URL" \
+            -F auto_inactive=false > /dev/null
+          echo "::warning::$what Open $settings and, under \"Build and deployment\", choose \"Deploy from a branch\", then the branch \"$PAGES_BRANCH\" and the folder \"/ (root)\", and press Save."
+          {
+            echo "### One step left: turn on GitHub Pages"
+            echo
+            echo "$what The site's files are ready and waiting on the \`$PAGES_BRANCH\` branch."
+            echo
+            echo "1. Open [Settings, Pages]($settings)."
+            echo "2. Under **Build and deployment**, set **Source** to **Deploy from a branch**."
+            echo "3. Choose the branch **$PAGES_BRANCH** and the folder **/ (root)**, and press **Save**."
+            echo
+            echo "The site appears at $PUBLIC_URL a minute or so later. This only has to be done once."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Tell GitHub it failed
+        if: (failure() || cancelled()) && env.DEPLOYMENT_ID != ''
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/deployments/$DEPLOYMENT_ID/statuses" \
+            -f state=failure -f log_url="$RUN_URL" -F auto_inactive=false > /dev/null
+
+  remove-preview:
+    # Runs when a branch is deleted. Only a draft's branch has a preview to remove.
+    if: github.event_name == 'delete' && github.event.ref_type == 'branch' && startsWith(github.event.ref, 'draft/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: ${{ github.event.ref }}
+
+    steps:
+      - name: Work out which folder
+        run: |
+          name="${BRANCH#draft/}"
+          slug=$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//')
+          [[ "$slug" =~ ^[a-z0-9][a-z0-9-]{0,80}$ ]] || { echo "::error::can't make a folder name from \"$name\""; exit 1; }
+          echo "DRAFT_HOME=$DRAFTS_FOLDER/$slug" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v7
+
+      - name: Remove the preview
+        env:
+          PAGES_REMOTE: ${{ github.server_url }}/${{ github.repository }}.git
+        run: |
+          bash .github/scripts/publish.sh remove
+          echo "Removed the preview for $BRANCH" >> "$GITHUB_STEP_SUMMARY"
+
+      # So that a later draft with the same name starts with a clean slate.
+      - name: Forget where the draft's versions went
+        run: |
+          gh api -X GET "repos/$GITHUB_REPOSITORY/deployments" -f ref="$BRANCH" -f per_page=100 --jq '.[].id' |
+            while read -r id; do
+              gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state=inactive > /dev/null
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/deployments/$id" > /dev/null
+            done
